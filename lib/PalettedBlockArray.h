@@ -8,12 +8,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <climits>
 #include <exception>
 #include <sstream>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 #include <gsl/span>
 
@@ -254,20 +254,35 @@ public:
 	}
 
 	unsigned short countUniqueBlocks() const {
-		std::unordered_set<Block> hasFound;
+		std::bitset<MAX_PALETTE_SIZE> observed;
+		std::array<Block, MAX_PALETTE_SIZE> values;
+		const auto paletteSize = palette.size();
+		std::size_t count = 0;
+		unsigned int blockIndex = 0;
 
-		for (Coord x = 0; x < Base::ARRAY_DIM; ++x) {
-			for (Coord z = 0; z < Base::ARRAY_DIM; ++z) {
-				for (Coord y = 0; y < Base::ARRAY_DIM; ++y) {
-					auto inserted = hasFound.insert(palette.get(_getPaletteOffset(x, y, z))).second;
-					if (inserted && hasFound.size() == palette.size()) {
+		for (auto word : words) {
+			// The last word can contain unused slots.
+			for (unsigned int slot = 0; slot < BLOCKS_PER_WORD && blockIndex < Base::ARRAY_CAPACITY; ++slot, ++blockIndex) {
+				const auto offset = word & BLOCK_MASK;
+				word >>= BITS_PER_BLOCK_INT;
+				if (!observed.test(offset)) {
+					observed.set(offset);
+					values[count++] = palette.get(offset);
+					if (count == paletteSize) {
 						break;
 					}
 				}
 			}
+			if (count == paletteSize) {
+				break;
+			}
 		}
 
-		return hasFound.size();
+		// Different offsets can hold the same block value after replaceAll() or setPalette().
+		auto first = values.data();
+		auto last = first + count;
+		std::sort(first, last);
+		return static_cast<unsigned short>(std::unique(first, last) - first);
 	}
 
 	VanillaPaletteSize getBitsPerBlock() const {
